@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ops morning dashboard</title><style>
+body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}main{max-width:1100px;margin:auto;padding:24px}
+h1{margin:0}.sub{color:#94a3b8}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:20px 0}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px}.card b{font-size:28px;display:block}.warn{border-color:#f59e0b}
+label,select{font-size:16px}select{padding:8px;border-radius:8px}table{width:100%;border-collapse:collapse;background:#1e293b;border-radius:12px;overflow:hidden}
+th,td{padding:10px;text-align:right;border-bottom:1px solid #334155}th:first-child,td:first-child{text-align:left}.bad{color:#fbbf24}.good{color:#4ade80}
+details{margin-top:18px;color:#cbd5e1}li{margin:4px 0}</style></head><body><main>
+<h1>What needs attention this morning?</h1><p class="sub" id="range">Loading…</p>
+<label>Service <select id="filter"><option value="">All services</option></select></label>
+<section class="cards" id="cards"></section>
+<table><thead><tr><th>Service</th><th>Error % (30d)</th><th>Error % last 7d</th><th>Change vs prior 7d</th><th>Avg p95</th><th>Cost / 1k req</th><th>30d cost</th></tr></thead><tbody id="rows"></tbody></table>
+<details><summary>Data-quality issues handled</summary><ul id="issues"></ul></details>
+</main><script>
+const fmt=(n,d=2)=>n==null?'—':Number(n).toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+async function load(service=''){
+ const data=await (await fetch('/api/summary'+(service?'?service='+encodeURIComponent(service):''))).json();
+ document.getElementById('range').textContent=`${data.range.from} to ${data.range.to} · ${data.range.days} days · decision view, not a data dump`;
+ const h=data.headline;
+ document.getElementById('cards').innerHTML=`
+  <div class="card warn"><span>Needs attention first</span><b>${h.needsAttention.service}</b>Error rate ${fmt(h.needsAttention.errorRateLast7Pct)}% in last 7 days (${h.needsAttention.errorRateDeltaPp>=0?'+':''}${fmt(h.needsAttention.errorRateDeltaPp)} pp vs prior 7), p95 ${fmt(h.needsAttention.avgP95Last7Ms,0)} ms.</div>
+  <div class="card"><span>Highest cost per 1k requests</span><b>${h.highestCostPer1k.service}</b>$${fmt(h.highestCostPer1k.costPer1kRequests)} per 1k requests — check whether its traffic justifies it.</div>
+  <div class="card"><span>Total spend in period</span><b>$${fmt(h.totalCostUsd,0)}</b>${fmt(h.totalRequests,0)} requests, ${fmt(h.totalErrors,0)} errors across the selected services.</div>`;
+ document.getElementById('rows').innerHTML=data.byService.map(s=>`<tr><td>${s.service}<br><small>${s.region}</small></td><td>${fmt(s.errorRatePct)}%</td><td>${fmt(s.errorRateLast7Pct)}%</td><td class="${s.errorRateDeltaPp>0.2?'bad':'good'}">${s.errorRateDeltaPp>=0?'+':''}${fmt(s.errorRateDeltaPp)} pp</td><td>${fmt(s.avgP95Ms,0)} ms</td><td>$${fmt(s.costPer1kRequests)}</td><td>$${fmt(s.costUsd,0)}</td></tr>`).join('');
+ document.getElementById('issues').innerHTML=data.issues.map(i=>`<li>${i.detail}</li>`).join('');
+}
+fetch('/api/services').then(r=>r.json()).then(({services})=>{
+ const sel=document.getElementById('filter');
+ services.forEach(s=>sel.insertAdjacentHTML('beforeend',`<option>${s}</option>`));
+ sel.onchange=()=>load(sel.value);
+});
+load();
+</script></body></html>
